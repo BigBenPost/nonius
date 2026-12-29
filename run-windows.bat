@@ -7,5 +7,5 @@ if errorlevel 1 (
     pause
     exit /b 1
 )
-uv run --locked powerlog %*
+uv run --locked nonius %*
 if errorlevel 1 pause

@@ -1,0 +1,5 @@
+APP_NAME = "Nonius"
+APP_DISPLAY_NAME = "Nonius"
+APP_USER_MODEL_ID = "Nonius.Desktop"
+AUTHOR_NAME = "zhang.xijue"
+CONTACT_EMAIL = "zhang.xijue@u.nus.edu"

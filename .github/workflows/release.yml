@@ -1,4 +1,4 @@
-name: Release Powerlog
+name: Release Nonius
 
 on:
   push:
@@ -31,23 +31,23 @@ jobs:
       - run: uv run --locked ruff format --check src tests scripts
       - run: uv run --locked pytest -q -o faulthandler_timeout=30
       - name: Build Windows application
-        run: uv run --locked --group build pyinstaller --clean --noconfirm Powerlog.spec
+        run: uv run --locked --group build pyinstaller --clean --noconfirm Nonius.spec
       - name: Verify bundle and package zip
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $expectedVersion = (uv run --locked python -c 'from powerlog import __version__; print(__version__)').Trim()
+          $expectedVersion = (uv run --locked python -c 'from nonius import __version__; print(__version__)').Trim()
           $tag = $env:GITHUB_REF_NAME
           if ($tag -ne "v$expectedVersion") {
             throw "Git tag '$tag' does not match package version 'v$expectedVersion'."
           }
-          $fileInfo = (Get-Item '.\dist\Powerlog\Powerlog.exe').VersionInfo
+          $fileInfo = (Get-Item '.\dist\Nonius\Nonius.exe').VersionInfo
           if ($fileInfo.ProductVersion -ne $expectedVersion -or $fileInfo.FileVersion -ne $expectedVersion) {
             throw 'Packaged application version does not match the source version.'
           }
-          $preview = Join-Path $env:RUNNER_TEMP 'powerlog-packaged-preview.png'
+          $preview = Join-Path $env:RUNNER_TEMP 'nonius-packaged-preview.png'
           $arguments = '--demo --screenshot "{0}"' -f $preview
-          $process = Start-Process -FilePath '.\dist\Powerlog\Powerlog.exe' -ArgumentList $arguments -PassThru
+          $process = Start-Process -FilePath '.\dist\Nonius\Nonius.exe' -ArgumentList $arguments -PassThru
           $null = $process.Handle
           if (-not $process.WaitForExit(30000)) {
             $process.Kill()
@@ -58,8 +58,8 @@ jobs:
           }
           $outDir = Join-Path $env:RUNNER_TEMP 'release-assets'
           New-Item -ItemType Directory -Force -Path $outDir | Out-Null
-          $zipPath = Join-Path $outDir ("Powerlog-{0}-windows-x64.zip" -f $tag)
-          Compress-Archive -Path '.\dist\Powerlog' -DestinationPath $zipPath -CompressionLevel Optimal
+          $zipPath = Join-Path $outDir ("Nonius-{0}-windows-x64.zip" -f $tag)
+          Compress-Archive -Path '.\dist\Nonius' -DestinationPath $zipPath -CompressionLevel Optimal
           $hash = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           $sumPath = Join-Path $outDir 'SHA256SUMS.txt'
           ("{0}  {1}" -f $hash, (Split-Path $zipPath -Leaf)) | Set-Content -Path $sumPath -Encoding ascii
@@ -71,19 +71,41 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $tag = $env:GITHUB_REF_NAME
           $outDir = Join-Path $env:RUNNER_TEMP 'release-assets'
-          $zipPath = Join-Path $outDir ("Powerlog-{0}-windows-x64.zip" -f $tag)
+          $zipPath = Join-Path $outDir ("Nonius-{0}-windows-x64.zip" -f $tag)
           $sumPath = Join-Path $outDir 'SHA256SUMS.txt'
-          $notes = @(
-            "## Powerlog $tag (Windows x64)"
-            ""
-            "### Highlights"
-            '- Fixed a PowerChart painter brush leak where an isolated single-point sample caused subsequent power curve spans to be filled with solid moss color between the curve and its endpoint chord.'
-            ""
-            "### Usage"
-            "Extract ``Powerlog-$tag-windows-x64.zip`` and run ``Powerlog\Powerlog.exe`` (keep the adjacent ``_internal`` folder)."
-          ) -join "`n"
+          $notesPath = Join-Path $outDir 'release-notes.md'
+          @'
+          import pathlib
+          import re
+          import sys
+
+          tag, out_path = sys.argv[1], pathlib.Path(sys.argv[2])
+          text = pathlib.Path("CHANGELOG.md").read_text(encoding="utf-8")
+          match = re.search(
+              r"(?ms)^## " + re.escape(tag) + r"\s*\n(.*?)(?=^## |\Z)",
+              text,
+          )
+          section = match.group(1).strip() if match else ""
+          if not section:
+              section = f"- Windows x64 standalone release for Nonius {tag}."
+          notes = (
+              f"## Nonius {tag} (Windows x64)\n\n"
+              "### Highlights\n"
+              f"{section}\n\n"
+              "### Usage\n"
+              f"Extract `Nonius-{tag}-windows-x64.zip` and run `Nonius\\Nonius.exe` "
+              "(keep the adjacent `_internal` folder).\n"
+          )
+          out_path.write_text(notes, encoding="utf-8", newline="\n")
+          '@ | uv run --locked python - $tag $notesPath
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $notesPath)) {
+            throw 'Failed to generate release notes.'
+          }
           if (gh release view $tag 2>$null) {
             gh release upload $tag $zipPath $sumPath --clobber
           } else {
-            gh release create $tag $zipPath $sumPath --title "Powerlog $tag" --notes $notes
+            gh release create $tag $zipPath $sumPath --title "Nonius $tag" --notes-file $notesPath
+          }
+          if ($LASTEXITCODE -ne 0) {
+            throw "Failed to publish GitHub Release for $tag."
           }

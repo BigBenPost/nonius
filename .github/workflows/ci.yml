@@ -1,4 +1,4 @@
-name: Powerlog desktop
+name: Nonius desktop
 
 on:
   push:
@@ -40,24 +40,24 @@ jobs:
       - run: uv run --locked ruff check src tests scripts
       - run: uv run --locked ruff format --check src tests scripts
       - run: uv run --locked pytest -q -o faulthandler_timeout=30
-      - name: One-year history refresh benchmark
+      - name: One-year multi-sensor benchmark
         if: runner.os == 'Linux'
         run: uv run --locked python scripts/benchmark_refresh.py --days 365 --repeat 3
       - name: Build Windows application
         if: runner.os == 'Windows'
-        run: uv run --locked --group build pyinstaller --clean --noconfirm Powerlog.spec
+        run: uv run --locked --group build pyinstaller --clean --noconfirm Nonius.spec
       - name: Windows bundle smoke test
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $expectedVersion = (uv run --locked python -c 'from powerlog import __version__; print(__version__)').Trim()
-          $fileInfo = (Get-Item '.\dist\Powerlog\Powerlog.exe').VersionInfo
+          $expectedVersion = (uv run --locked python -c 'from nonius import __version__; print(__version__)').Trim()
+          $fileInfo = (Get-Item '.\dist\Nonius\Nonius.exe').VersionInfo
           if ($fileInfo.ProductVersion -ne $expectedVersion -or $fileInfo.FileVersion -ne $expectedVersion) {
             throw 'Packaged application version does not match the source version.'
           }
-          $preview = Join-Path $env:RUNNER_TEMP 'powerlog-packaged-preview.png'
+          $preview = Join-Path $env:RUNNER_TEMP 'nonius-packaged-preview.png'
           $arguments = '--demo --screenshot "{0}"' -f $preview
-          $process = Start-Process -FilePath '.\dist\Powerlog\Powerlog.exe' -ArgumentList $arguments -PassThru
+          $process = Start-Process -FilePath '.\dist\Nonius\Nonius.exe' -ArgumentList $arguments -PassThru
           $null = $process.Handle
           if (-not $process.WaitForExit(30000)) {
             $process.Kill()
@@ -69,6 +69,6 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: runner.os == 'Windows'
         with:
-          name: Powerlog-Windows-x64
-          path: dist/Powerlog/
+          name: Nonius-Windows-x64
+          path: dist/Nonius/
           if-no-files-found: error

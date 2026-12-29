@@ -16,9 +16,9 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Formatting checks failed.' }
     uv run --locked pytest -q
     if ($LASTEXITCODE -ne 0) { throw 'Tests failed.' }
-    uv run --locked --group build pyinstaller --clean --noconfirm Powerlog.spec
+    uv run --locked --group build pyinstaller --clean --noconfirm Nonius.spec
     if ($LASTEXITCODE -ne 0) { throw 'Packaging failed.' }
-    Write-Host 'Ready: dist\Powerlog\Powerlog.exe (keep the entire Powerlog folder).'
+    Write-Host 'Ready: dist\Nonius\Nonius.exe (keep the entire Nonius folder).'
 }
 finally {
     Pop-Location

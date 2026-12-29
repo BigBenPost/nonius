@@ -1,102 +1,153 @@
 <div align="center">
 
-# Powerlog
+# Nonius
 
-A quiet Windows desktop power diary. Powerlog reads AIDA64 shared memory without modifying it and estimates daily energy use and cost locally, with a 24-hour radial sundial and sage-moss charts.
+**A quiet hardware telemetry companion and local power diary for Windows.**
 
-![Version](https://img.shields.io/badge/Version-1.3.1-3D5A47?style=flat-square)
+Reads AIDA64 shared memory strictly read-only, charts live 2-second hardware telemetry with zero disk churn, and tracks daily electricity usage and cost (`¥` / `RMB / kWh`) with a 24-hour radial sundial.
+
+![Version](https://img.shields.io/badge/Version-2.0.0-3D5A47?style=flat-square)
 ![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-3D5A47?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.12%2B-1E2922?style=flat-square)
-![UI](https://img.shields.io/badge/UI-PySide6%20(Sundial)-5F6B63?style=flat-square)
-![Storage](https://img.shields.io/badge/Storage-Local%20SQLite-3D5A47?style=flat-square)
+![UI](https://img.shields.io/badge/UI-PySide6%20(Light%20%2F%20Dark)-5F6B63?style=flat-square)
+![Storage](https://img.shields.io/badge/Storage-Local%20SQLite%20WAL-3D5A47?style=flat-square)
 ![License](https://img.shields.io/badge/License-GPL--3.0-C9995A?style=flat-square)
 
-![Powerlog overview](media/preview-overview.png)
+![Nonius Monitor](media/preview-monitor.png)
 
 </div>
 
 <details>
-<summary>History and settings screenshots</summary>
+<summary><strong>More screenshots</strong> — Night Fog (Dark), CPU Detail, Power &amp; Energy, Sensors, and Settings</summary>
 
-| History | Settings |
-| --- | --- |
-| ![History](media/preview-history.png) | ![Settings](media/preview-settings.png) |
+| Night Fog (Dark) | CPU Detail | Power &amp; Energy | Sensors | Settings |
+| --- | --- | --- | --- | --- |
+| ![Night Fog Dark](media/preview-monitor-dark.png) | ![CPU Detail](media/preview-cpu.png) | ![Power &amp; Energy](media/preview-power.png) | ![Sensors](media/preview-sensors.png) | ![Settings](media/preview-settings.png) |
 
 </details>
 
-## Features
+---
 
-- Reads `AIDA64_SensorValues` shared memory every 60 seconds; no system configuration changes, network access or uploads.
-- Select power sensors such as CPU Package and GPU Power, add a fixed wattage and set your electricity tariff.
-- View a smoothed daily power curve with hover readings, 7/30-day energy bars, sensor shares and historical days. Display smoothing never alters the piecewise-linear trapezoidal energy integration.
-- Integrates power with the trapezoidal rule and breaks the chain on gaps, suspend, sensor changes or clock rollback, without inventing missing energy.
-- Closing the window normally leaves recording active in the tray. Export the last 30 days as UTF-8 BOM CSV for Excel.
+## Why Nonius
 
-## Get started
+- **Zero-touch AIDA64 acquisition** — Reads `AIDA64_SensorValues` shared memory strictly read-only with zero AIDA64 or Windows configuration changes, zero network access, and zero non-AIDA64 fallback polling.
+- **High-resolution telemetry, minimal disk wear** — Streams 2-second live samples in RAM and persists compact 1-minute and permanent 15-minute rollups in local SQLite WAL.
+- **Honest energy & cost accounting** — Integrates selected power rails into exact trapezoidal `kWh` intervals (`¥` / `RMB / kWh`), breaking cleanly across sleep, gaps, or config changes without inventing missing energy—while thermal, fan, clock, memory, and voltage logging continues uninterrupted.
+- **Dual-theme Fog Stone workbench** — Defaults to **Inkhead** (warm Fog Stone surfaces with a dark-moss header) and switches instantaneously to **Night Fog** (low-glare dark mode) from the header bar or **Settings**, persisted across restarts.
 
-### Configure AIDA64
+---
 
-Use an AIDA64 edition supporting external-program shared memory (x64 recommended on Windows 10/11). Open **File → Preferences → Hardware Monitoring → External Applications**, enable **Enable shared memory**, and select the exported power sensors, such as CPU Package and GPU Power.
+## Inside the Workbench
 
-### Run Powerlog
+### Monitor
+A master-detail workspace pairing an aligned hardware-subsystem sidebar (`Overview`, `CPU`, `GPU`, `Storage`, `Fans`, `Memory`, `Network`, `System`, and `Power & Energy`) with live sparklines and dedicated detail views:
 
-Open a downloaded or locally built `dist\Powerlog\Powerlog.exe`, retaining its adjacent `_internal` directory. Alternatively install [uv](https://docs.astral.sh/uv/getting-started/installation/) and run from source:
+- **Overview** — Summarizes live thermals, power, cost, and peer cards, with auto-collapsing onboarding hints for unexported AIDA64 categories.
+- **Subsystem views** — Combine live metrics, single-row adaptive sensor chips, and pure-`QPainter` unit-grouped synchronized charts across `15m`, `1h`, `Today`, `7d`, `30d`, and `Custom` windows. Charts include right-gutter end-value tags, hover crosshairs, drag / `Ctrl+wheel` zoom and reset, toggleable `min–max` envelope bands, `Min / Avg / P95 / Max` summaries, and background streaming CSV (UTF-8 BOM) / JSON export.
+- **Power & Energy** — Pairs the ornamental 24-hour **Power Sundial** (`kWh` & `¥` cost) with live power curves, 7-day / 30-day energy bars, and a clickable **30-Day Energy Ledger**.
+
+### Sensors
+- Toggle recording, pinning, and energy-accounting participation per sensor, and double-click any **Display Name** to assign a custom alias.
+- Preserves archived sensors for historical review.
+- Includes a live **Energy Formula** double-counting guard that highlights overlapping power rails (for example, keeping `CPU Package` + `GPU1 Power` without double-counting sub-rails such as `CPU IA Cores`).
+
+### Settings
+- Clean two-column form covering polling interval, 1-minute rollup retention, source temperature unit (`°C` / `°F`), electricity tariff (`RMB / kWh`), fixed overhead wattage, instant UI language selection (`English` / `简体中文`), dark-theme preference, quiet memory-fed system tray behavior, and local database / legacy Powerlog import controls.
+
+---
+
+## Quick Start
+
+### 1. Enable AIDA64 shared memory
+
+Use an AIDA64 edition that supports external-program shared memory (x64 recommended on Windows 10/11).
+
+1. Open **File → Preferences → Hardware Monitoring → External Applications**.
+2. Enable **Enable shared memory**.
+3. Check the sensor groups you want to track (Thermals, Power, Voltages, Fans/Duty, Clocks/Utilization, Memory/VRAM, Network).
+
+### 2. Run Nonius
+
+**Standalone release:** Download the latest Windows x64 archive from [GitHub Releases](https://github.com/BigBenPost/nonius/releases) (or use a locally built `dist\Nonius\Nonius.exe`), keeping its adjacent `_internal` folder intact.
+
+**From source (with [uv](https://docs.astral.sh/uv/getting-started/installation/)):**
 
 ```powershell
 winget install --id astral-sh.uv -e
-cd power-monitor
-uv run --locked powerlog
+git clone https://github.com/BigBenPost/nonius.git
+cd nonius
+uv run --locked nonius
 ```
 
-Subsequent starts may use `run-windows.bat`.
+After initial setup, you can launch Nonius with `run-windows.bat`.
 
-### Choose sensors
+### 3. Tune sensors and tariff
 
-Open **Settings**, click **Refresh sensors**, select nonoverlapping sensors, set the tariff (currency/kWh) and save. The first valid sample displays power; accumulation begins with the next sample. Avoid double-counting: CPU Package already includes cores, and a whole-system/PSU sensor should not be summed with its components.
+Open **Sensors** to pin headline metrics to **Monitor**, double-click any **Display Name** to rename it, and choose non-overlapping `pwr` sensors for daily `kWh` accounting. Then open **Settings** to set your polling interval, 1-minute retention window, electricity tariff (`RMB / kWh`), and fixed overhead wattage.
 
-## Demo mode
+---
 
-Preview the interface without AIDA64:
+## Demo Mode
+
+Explore every view without AIDA64 installed:
 
 ```powershell
-uv run --locked powerlog --demo
+uv run --locked nonius --demo
 ```
 
-By default, demo mode creates seven synthetic days in a temporary directory and removes them on exit. It neither reads AIDA64 nor changes real data. To retain a separate `demo.sqlite3`, specify a directory; reopening preserves settings and continues simulated time after its latest record:
+| Flag | Effect |
+| --- | --- |
+| `--demo` | Launches with synthetic multi-subsystem telemetry and history. |
+| `--sparse-demo` | Previews sparse-category auto-collapse (`Thermals`, `Power`, `Voltages` only) with the inline AIDA64 onboarding strip. |
+| `--theme dark` | Launches directly in **Night Fog** dark mode (`light` or `dark`). |
+| `--lang zh_CN` | Launches directly in Simplified Chinese UI (`en` or `zh_CN`). |
+| `--data-dir .\preview` | Persists a separate `demo.sqlite3` without triggering legacy Powerlog migration. |
 
-```powershell
-uv run --locked powerlog --demo --data-dir .\preview
-```
+---
 
-## Estimation model
+## Telemetry & Energy Architecture
 
-Between consecutive valid samples:
+### Acquisition & Multi-Resolution Storage
+
+| Layer | Behavior |
+| --- | --- |
+| **AIDA64 shared memory** | Reads all `AIDA64_SensorValues` XML categories (`temp`, `pwr`, `fan`, `duty`, `volt`, `curr`, `flow`, `sys`) with explicit `<sys>` ID unit/category mapping, source temperature unit normalization (`°C` / `°F`), and 15 ms torn-read retry backoff. |
+| **In-memory ring buffer** | A single persistent background thread polls every 2 seconds (configurable 1–10 s; 5–10 s disconnected backoff) into a zero-disk-write 15m/1h ring buffer. |
+| **1-minute rollups (`rollup_1m`)** | Written to SQLite WAL starting at 1-minute buckets, retained 30 days by default, storing `min / max / avg / p95`. |
+| **15-minute rollups (`rollup_15m`)** | Permanent exact 15-minute rollups storing mergeable `min / max / avg`. |
+| **Decoupled logging** | Thermal, fan, clock, memory, and voltage logging runs independently—unconfigured power sensors or a sleeping discrete GPU never interrupt sensor recording. |
+
+### Energy Estimation Model
+
+Selected power sensors are integrated in memory between consecutive live ticks into exact piecewise-linear trapezoidal intervals (`power_intervals`), flushed at 1-minute boundaries, disconnect, suspend, or exit:
 
 ```text
 energy (kWh) = (previous watts + current watts) / 2 × elapsed seconds / 3,600,000
 ```
 
-A gap over 90 seconds, Windows suspend/resume, read failure, missing selected sensor, changed sensor selection or changed fixed wattage breaks the chain. Missing periods are neither zero-filled nor extrapolated from the last sample.
+- **Gap & integrity handling:** The energy chain breaks cleanly—without inventing missing energy or interrupting general sensor logging—on any live gap exceeding `max(15 s, 3 × poll interval)` (or 90 seconds between persisted checkpoints), Windows suspend/resume (`WM_POWERBROADCAST`), missing selected energy sensor, changed energy sensor selection, changed fixed overhead, or a wall-vs-monotonic clock discrepancy over 2 seconds.
+- **Midnight splitting:** Intervals straddling local midnight split proportionally by time with linearly interpolated power, bounded by `max(90, max_recorded_interval_seconds)`.
+- **Non-destructive tariffs:** Updating the electricity tariff recalculates displayed and exported `¥` costs on the fly without altering recorded `kWh`.
 
-Intervals crossing local midnight are split by time and linearly interpolated power. History is regrouped using the current system timezone. Sample time is captured after the shared-memory read completes; results queued over 90 seconds are discarded. A wall-clock versus monotonic interval discrepancy over two seconds breaks the chain. Samples earlier than the latest retained record are rejected after clock rollback.
+---
 
-Tariff changes recalculate displayed/exported costs without changing recorded energy. Selected CPU/GPU readings estimate those components and generally understate whole-system wall-socket consumption.
+## Data, Migration & Privacy
 
-## Data, backup and privacy
+- **Local-only storage:** Windows data defaults to `%LOCALAPPDATA%\Nonius\nonius.sqlite3` (single-instance lock: `nonius.lock`). Open the folder directly from **Settings → Open Folder →**, or pass `--data-dir PATH` to use a custom directory.
+- **Safe backups & non-blocking exports:** Before copying the database manually, select **Quit & Stop Logging** from the tray menu so pending 1-minute buckets flush cleanly. CSV and JSON exports run on a background worker over a separate read-only WAL connection and never stall live sampling.
+- **Automatic one-time Powerlog migration:** On first launch with the default data directory, Nonius automatically imports historical energy records and settings from `%LOCALAPPDATA%\Powerlog\powerlog.sqlite3` via an isolated temporary copy—verifying `powerlog.lock` first and never modifying the legacy folder. Automatic migration is disabled under `--demo` and custom `--data-dir`.
 
-Windows data defaults to `%LOCALAPPDATA%\Powerlog\powerlog.sqlite3`; open its directory through **Settings → Open folder**. `--data-dir PATH` selects another location. A `.lock` file enforces one instance per data directory.
+---
 
-Before copying the database for backup, choose **Quit** from the tray menu. History CSV exports the last 30 daily summaries with date, energy, estimated cost, recorded duration, peak power and current tariff, encoded as UTF-8 BOM.
+## Build & Development
 
-## Build and development
-
-Build on Windows:
+Build the standalone Windows bundle:
 
 ```powershell
 pwsh -NoProfile -ExecutionPolicy Bypass -File .\build-windows.ps1
 ```
 
-The script synchronizes locked dependencies, runs lint/tests and builds `dist\Powerlog\Powerlog.exe` with PyInstaller.
+Install development dependencies, lint, format-check, and run tests:
 
 ```sh
 uv sync --locked --all-groups
@@ -105,20 +156,22 @@ uv run --locked ruff format --check src tests scripts
 uv run --locked pytest -q
 ```
 
-The one-year benchmark uses a fresh temporary synthetic database with one sample per minute (`--repeat N` reports timing medians):
+Run the 365-day multi-sensor SQLite and refresh benchmark:
 
 ```sh
 QT_QPA_PLATFORM=offscreen uv run --locked python scripts/benchmark_refresh.py --days 365 --repeat 3
 ```
 
-Headless Linux can render the demo for offline review:
+Render headless demo screenshots for any page (`monitor`, `sensors`, `settings`), Monitor domain (`overview`, `cpu`, `gpu`, `storage`, `fans`, `memory`, `network`, `system`, `power`), and theme (`light`, `dark`):
 
 ```sh
-QT_QPA_PLATFORM=offscreen uv run --locked powerlog --demo --screenshot preview.png
+QT_QPA_PLATFORM=offscreen uv run --locked nonius --demo --page monitor --domain overview --theme light --screenshot preview.png
 ```
 
-Offscreen results do not establish real Windows acquisition or suspend/resume acceptance. CI separately checks Windows bundle version metadata and demo startup/rendering.
+> **Note:** Offscreen test runs do not establish real Windows AIDA64 acquisition, suspend/resume handling, or packaged bundle acceptance. CI separately verifies Windows bundle version metadata and demo rendering.
+
+---
 
 ## License
 
-GNU General Public License v3.0 (GPL-3.0); see [LICENSE](LICENSE).
+GNU General Public License v3.0 (GPL-3.0); see [LICENSE](LICENSE). Bundled Simplified Chinese font **LXGW Neo XiHei** is redistributed unmodified under the IPA Font License Agreement v1.0 (`assets/fonts/LXGWNeoXiHei-LICENSE.txt`).
