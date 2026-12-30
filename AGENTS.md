@@ -25,4 +25,4 @@ QT_QPA_PLATFORM=offscreen uv run --locked python scripts/benchmark_refresh.py --
 
 On Windows, use `build-windows.ps1` and the CI bundle smoke procedure to verify version metadata, startup, and demo rendering. The executable requires its adjacent `_internal` directory. Measure repeated query/render workloads before adding indexes or caches; inspect actual SQL plans and preserve energy semantics.
 
-Keep all repository documentation, comments, filenames, and user-facing text strictly in English. Stage named paths, review diffs, and use a single-line commit subject without trailers. Push only with user authorization; report unperformed platform acceptance separately.
+Keep all repository documentation, comments, filenames, and user-facing text strictly in English. Stage named paths, review diffs, and use a single-line Conventional Commits subject (`type[(scope)][!]: description`, no body or trailers). Push only with user authorization; report unperformed platform acceptance separately.
