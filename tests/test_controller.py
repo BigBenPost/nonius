@@ -497,3 +497,44 @@ def test_native_power_messages_voidptr_null_and_duplicate_resume(controller):
     msg.wParam = 7
     assert events.nativeEventFilter(b"windows_generic_MSG", ptr) == (False, 0)
     assert ctrl.generation == 2
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 message layout")
+def test_native_display_and_resume_messages_trigger_display_callback(controller):
+    from ctypes import wintypes
+
+    from nonius.power_events import WM_DISPLAYCHANGE, WM_DPICHANGED, WM_POWERBROADCAST
+
+    ctrl, _ = controller
+    display_hits: list[int] = []
+    events = PowerEventFilter(ctrl, on_display_change=lambda: display_hits.append(1))
+    msg = wintypes.MSG()
+    ptr = shiboken6.VoidPtr(ctypes.addressof(msg))
+
+    # Suspend must not trigger a display resync.
+    msg.message = WM_POWERBROADCAST
+    msg.wParam = 4  # PBT_APMSUSPEND
+    assert events.nativeEventFilter(b"windows_generic_MSG", ptr) == (False, 0)
+    assert ctrl.suspended
+    assert len(display_hits) == 0
+
+    # Both automatic resume and user-interactive resume notify the UI display hook.
+    msg.wParam = 18  # PBT_APMRESUMEAUTOMATIC
+    assert events.nativeEventFilter(b"windows_generic_MSG", ptr) == (False, 0)
+    assert not ctrl.suspended
+    assert len(display_hits) == 1
+
+    msg.wParam = 7  # PBT_APMRESUMESUSPEND after already awake
+    assert events.nativeEventFilter(b"windows_generic_MSG", ptr) == (False, 0)
+    assert len(display_hits) == 2
+
+    # WM_DISPLAYCHANGE and WM_DPICHANGED notify the UI without altering controller suspend state.
+    msg.message = WM_DISPLAYCHANGE
+    msg.wParam = 0
+    assert events.nativeEventFilter(b"windows_generic_MSG", ptr) == (False, 0)
+    assert not ctrl.suspended
+    assert len(display_hits) == 3
+
+    msg.message = WM_DPICHANGED
+    assert events.nativeEventFilter(b"windows_dispatcher_MSG", ptr) == (False, 0)
+    assert len(display_hits) == 4

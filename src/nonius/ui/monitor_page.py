@@ -455,7 +455,7 @@ class _NavCard(QPushButton):
         if isinstance(self._right_widget, MiniSparkline):
             self._right_widget.set_color(pal.accent_ink if checked else self._spark_color)
         elif isinstance(self._right_widget, PowerSundial):
-            self._right_widget.set_palette(pal, on_accent=checked)
+            self._right_widget.set_palette(pal, on_accent=checked, force=True)
 
     def sizeHint(self) -> QSize:
         if self.layout() is not None:
@@ -911,8 +911,8 @@ class MonitorPage(QWidget):
         self.date_edit.set_palette(palette)
         self.envelope_btn.set_palette(palette)
         self.charts.set_palette(palette)
-        self.overview_sundial.set_palette(palette)
-        self.power_sundial.set_palette(palette)
+        self.overview_sundial.set_palette(palette, force=True)
+        self.power_sundial.set_palette(palette, force=True)
         self.daily_bars.set_palette(palette)
         self._sub_table_delegate.set_palette(palette)
         self._ledger_delegate.set_palette(palette)

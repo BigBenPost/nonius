@@ -36,6 +36,7 @@ from nonius.ui.theme import (
     format_cost,
     make_button,
     make_label,
+    repolish_widget_tree,
 )
 from nonius.widgets import (
     HaloDot,
@@ -47,6 +48,11 @@ from nonius.widgets import (
 )
 
 PAGE_NAMES = ("monitor", "sensors", "settings")
+_DISPLAY_CHANGE_EVENTS = tuple(
+    event_type
+    for name in ("ScreenChangeInternal", "DevicePixelRatioChange", "ApplicationFontChange")
+    if (event_type := getattr(QEvent.Type, name, None)) is not None
+)
 
 
 class MainWindow(QMainWindow):
@@ -76,6 +82,14 @@ class MainWindow(QMainWindow):
         self._today_cache: DayTotal | None = None
         self._size_cache_rev: int = -1
         self._size_cache_str: str = ""
+
+        # Track display/DPI state so hidden tray windows recover cleanly after resume or switch.
+        self._display_metrics_dirty = False
+        self._resyncing_display = False
+        self._applied_display_metrics: tuple[str, float, float] | None = None
+        self._hooked_window_handle = None
+        self._hooked_screen = None
+        self._app_display_hooks_installed = False
 
         register_bundled_fonts()
         initial_settings = self.ctrl.store.load_settings()
@@ -226,6 +240,12 @@ class MainWindow(QMainWindow):
         self.clock_timer.setInterval(15000)
         self.clock_timer.timeout.connect(self.refresh)
         self.clock_timer.start()
+        self._display_sync_timer = QTimer(self)
+        self._display_sync_timer.setSingleShot(True)
+        self._display_sync_timer.setInterval(120)
+        self._display_sync_timer.timeout.connect(self._on_display_sync_timeout)
+        self._install_app_display_hooks()
+        self._applied_display_metrics = self._current_display_metrics()
         self.show_page(0)
 
     @property
@@ -351,8 +371,187 @@ class MainWindow(QMainWindow):
         if not self.ctrl.error:
             self.notice.hide()
 
+    def _current_display_metrics(self) -> tuple[str, float, float] | None:
+        app = QApplication.instance()
+        wh = self.windowHandle()
+        screen = None
+        if wh is not None:
+            screen = wh.screen()
+        if screen is None:
+            screen = self.screen()
+        if screen is None and app is not None:
+            screen = app.primaryScreen()
+        if screen is None:
+            return None
+        return (
+            screen.name(),
+            round(float(self.devicePixelRatioF()), 4),
+            round(float(screen.logicalDotsPerInch()), 2),
+        )
+
+    def _install_app_display_hooks(self):
+        app = QApplication.instance()
+        if app is None or self._app_display_hooks_installed:
+            return
+        app.screenAdded.connect(self._on_screen_topology_changed)
+        app.screenRemoved.connect(self._on_screen_topology_changed)
+        app.primaryScreenChanged.connect(self._on_screen_topology_changed)
+        self._app_display_hooks_installed = True
+
+    def _bind_screen_hooks(self, screen):
+        if screen is self._hooked_screen:
+            return
+        if self._hooked_screen is not None:
+            for sig_name in ("logicalDotsPerInchChanged", "physicalDotsPerInchChanged"):
+                try:
+                    getattr(self._hooked_screen, sig_name).disconnect(
+                        self._on_screen_topology_changed
+                    )
+                except (RuntimeError, TypeError):
+                    pass
+        self._hooked_screen = screen
+        if screen is not None:
+            for sig_name in ("logicalDotsPerInchChanged", "physicalDotsPerInchChanged"):
+                try:
+                    getattr(screen, sig_name).connect(self._on_screen_topology_changed)
+                except (RuntimeError, TypeError):
+                    pass
+
+    def _ensure_window_screen_hooks(self):
+        wh = self.windowHandle()
+        if wh is not None and wh is not self._hooked_window_handle:
+            if self._hooked_window_handle is not None:
+                try:
+                    self._hooked_window_handle.screenChanged.disconnect(
+                        self._on_window_screen_changed
+                    )
+                except (RuntimeError, TypeError):
+                    pass
+            self._hooked_window_handle = wh
+            wh.screenChanged.connect(self._on_window_screen_changed)
+        screen = wh.screen() if wh is not None else self.screen()
+        if screen is None and QApplication.instance() is not None:
+            screen = QApplication.instance().primaryScreen()
+        self._bind_screen_hooks(screen)
+
+    def _disconnect_display_hooks(self):
+        if self._app_display_hooks_installed:
+            app = QApplication.instance()
+            if app is not None:
+                for sig_name in ("screenAdded", "screenRemoved", "primaryScreenChanged"):
+                    try:
+                        getattr(app, sig_name).disconnect(self._on_screen_topology_changed)
+                    except (RuntimeError, TypeError):
+                        pass
+            self._app_display_hooks_installed = False
+        if self._hooked_window_handle is not None:
+            try:
+                self._hooked_window_handle.screenChanged.disconnect(self._on_window_screen_changed)
+            except (RuntimeError, TypeError):
+                pass
+            self._hooked_window_handle = None
+        self._bind_screen_hooks(None)
+
+    def _on_screen_topology_changed(self, *_args):
+        if self.quitting:
+            return
+        self._ensure_window_screen_hooks()
+        self.notify_display_metrics_changed()
+
+    def _on_window_screen_changed(self, screen=None):
+        if self.quitting:
+            return
+        self._bind_screen_hooks(screen)
+        self.notify_display_metrics_changed()
+
+    def notify_display_metrics_changed(self):
+        """Mark display/DPI state dirty; resync immediately when visible or lazily on reveal."""
+        if self.quitting or self._resyncing_display:
+            return
+        self._display_metrics_dirty = True
+        if self.isVisible() and not self.isMinimized():
+            self._display_sync_timer.start()
+        else:
+            self._display_sync_timer.stop()
+
+    def _needs_display_resync(self) -> bool:
+        if self._display_metrics_dirty:
+            return True
+        if self._applied_display_metrics is None:
+            return False
+        return self._current_display_metrics() != self._applied_display_metrics
+
+    def _on_display_sync_timeout(self):
+        if self.quitting or self._resyncing_display:
+            return
+        if not self.isVisible() or self.isMinimized():
+            return
+        if self._needs_display_resync():
+            self.resync_display_metrics()
+
+    def _sync_window_screen_and_bounds(self):
+        app = QApplication.instance()
+        if app is None:
+            return
+        screens = list(app.screens())
+        if not screens:
+            return
+        frame = self.frameGeometry()
+        target = app.screenAt(frame.center()) or app.primaryScreen() or screens[0]
+        wh = self.windowHandle()
+        if wh is not None:
+            cur_screen = wh.screen()
+            if cur_screen is None or cur_screen not in screens or cur_screen != target:
+                wh.setScreen(target)
+        if self.isVisible() and not self.isMinimized() and not self.isMaximized():
+            if not any(s.availableGeometry().intersects(frame) for s in screens):
+                avail = target.availableGeometry()
+                if avail.isValid():
+                    new_w = min(self.width(), max(self.minimumWidth(), avail.width()))
+                    new_h = min(self.height(), max(self.minimumHeight(), avail.height()))
+                    self.resize(new_w, new_h)
+                    x = avail.left() + max(0, (avail.width() - new_w) // 2)
+                    y = avail.top() + max(0, (avail.height() - new_h) // 2)
+                    self.move(x, y)
+
+    def resync_display_metrics(self):
+        """Force-repolish QSS, fonts, rich-text labels, and icons after DPI/resume changes."""
+        if self.quitting or self._resyncing_display:
+            return
+        self._resyncing_display = True
+        self._display_metrics_dirty = False
+        self._display_sync_timer.stop()
+        try:
+            self._sync_window_screen_and_bounds()
+            self._ensure_window_screen_hooks()
+            was_updates = self.updatesEnabled()
+            self.setUpdatesEnabled(False)
+            try:
+                register_bundled_fonts()
+                repolish_widget_tree(
+                    self,
+                    build_stylesheet(self._palette, language=self._language),
+                )
+                self._update_header_logo()
+                self.theme_btn.set_palette(self._palette)
+                self.monitor_page.set_palette(self._palette)
+                self.sensors_page.set_palette(self._palette)
+                self.settings_page.set_palette(self._palette)
+                if self.layout() is not None:
+                    self.layout().activate()
+            finally:
+                self.setUpdatesEnabled(was_updates)
+            self._applied_display_metrics = self._current_display_metrics()
+            if self.isVisible() and not self.isMinimized():
+                self.refresh()
+                self.update()
+        finally:
+            self._resyncing_display = False
+
     def stop_background_work(self):
         """Cancel and join any active export worker or modal dialog before teardown."""
+        self._display_sync_timer.stop()
+        self._disconnect_display_hooks()
         if self.export_dialog is not None:
             dialog = self.export_dialog
             self.export_dialog = None
@@ -371,6 +570,9 @@ class MainWindow(QMainWindow):
         self.showNormal()
         self.raise_()
         self.activateWindow()
+        if self._needs_display_resync():
+            self.resync_display_metrics()
+            self._display_sync_timer.start()
 
     def quit_app(self):
         dirty_pages: list[tuple[int, str]] = []
@@ -413,6 +615,12 @@ class MainWindow(QMainWindow):
             event.ignore()
             self.quit_app()
 
+    def event(self, event):
+        result = super().event(event)
+        if event.type() in _DISPLAY_CHANGE_EVENTS:
+            self.notify_display_metrics_changed()
+        return result
+
     def changeEvent(self, event):
         super().changeEvent(event)
         if (
@@ -420,7 +628,10 @@ class MainWindow(QMainWindow):
             and self.isVisible()
             and not self.isMinimized()
         ):
-            self.refresh()
+            if self._needs_display_resync():
+                self.resync_display_metrics()
+            else:
+                self.refresh()
 
     def show_page(self, index: int):
         index = max(0, min(len(self.nav_buttons) - 1, index))
@@ -446,7 +657,14 @@ class MainWindow(QMainWindow):
 
     def showEvent(self, event):
         super().showEvent(event)
-        self.refresh()
+        self._ensure_window_screen_hooks()
+        if self._needs_display_resync():
+            self.resync_display_metrics()
+            # Re-check once after showNormal settles in case Windows delivers a late DPI change.
+            self._display_sync_timer.start()
+        else:
+            self._applied_display_metrics = self._current_display_metrics()
+            self.refresh()
 
     def _open_sensors_power(self):
         self.sensors_page.filter_by_category("power")

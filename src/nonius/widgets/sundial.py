@@ -106,8 +106,8 @@ class PowerSundial(QWidget):
             self.unit_label.hide()
         self._apply_fonts()
 
-    def set_palette(self, palette: ThemePalette, *, on_accent: bool = False):
-        if palette == self._palette and on_accent == self._on_accent:
+    def set_palette(self, palette: ThemePalette, *, on_accent: bool = False, force: bool = False):
+        if not force and palette == self._palette and on_accent == self._on_accent:
             return
         self._palette = palette
         self.dark = palette.is_dark

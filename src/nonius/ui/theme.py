@@ -530,6 +530,30 @@ QMenu::separator {{ height: 1px; background: {p.hair}; margin: 4px 8px; }}
 STYLE = build_stylesheet(LIGHT_PALETTE)
 
 
+def repolish_widget_tree(root: QWidget, stylesheet: str):
+    """Force Qt 6 to rebuild QSS, QFontEngine, and rich-text caches after a DPI/screen change."""
+    # QWidget.setStyleSheet ignores identical strings, so clear first to force repolish.
+    root.setStyleSheet("")
+    root.setStyleSheet(stylesheet)
+    for child in root.findChildren(QWidget):
+        local_qss = child.styleSheet()
+        if local_qss:
+            child.setStyleSheet("")
+            child.setStyleSheet(local_qss)
+        if child.testAttribute(Qt.WidgetAttribute.WA_SetFont):
+            child.setFont(QFont(child.font()))
+        if (
+            isinstance(child, QLabel)
+            and child.textFormat() != Qt.TextFormat.PlainText
+            and "<" in child.text()
+        ):
+            rich_text = child.text()
+            child.setText("")
+            child.setText(rich_text)
+        child.updateGeometry()
+    root.updateGeometry()
+
+
 def format_sensor_value(value: float, unit: str) -> str:
     if unit == "V":
         return f"{value:.3f} V"

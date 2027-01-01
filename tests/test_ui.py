@@ -934,3 +934,100 @@ def test_language_selector_switches_between_english_and_simplified_chinese(windo
     assert sp.page_title_lbl.text() == "Settings"
     assert window.monitor_page.ov_c1_title.text() == "Compute & Storage"
     assert "font-size: 21px;" in window.styleSheet()
+
+
+def test_repolish_widget_tree_forces_style_change_for_identical_qss(qapp):
+    from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+    from nonius.ui.theme import repolish_widget_tree
+
+    style_events: list[QEvent.Type] = []
+
+    class ObservedWidget(QWidget):
+        def changeEvent(self, event):
+            if event.type() == QEvent.Type.StyleChange:
+                style_events.append(event.type())
+            super().changeEvent(event)
+
+    root = ObservedWidget()
+    lay = QVBoxLayout(root)
+    rich = QLabel('<b>171.4</b><span style="font-size:16px"> W</span>')
+    rich.setStyleSheet("color: #1F2520; font-size: 12px;")
+    lay.addWidget(rich)
+
+    qss = "QWidget { font-size: 12px; }"
+    root.setStyleSheet(qss)
+    style_events.clear()
+
+    # Plain setStyleSheet with identical QSS is a Qt no-op; repolish_widget_tree must force it.
+    root.setStyleSheet(qss)
+    assert style_events == []
+
+    repolish_widget_tree(root, qss)
+    assert len(style_events) >= 1
+    assert root.styleSheet() == qss
+    assert rich.styleSheet() == "color: #1F2520; font-size: 12px;"
+    assert "171.4" in rich.text()
+
+
+def test_hidden_window_defers_display_resync_until_reveal_with_zero_sql(window, qtbot, monkeypatch):
+    window.ctrl.stop()
+    resync_calls: list[int] = []
+    orig_resync = window.resync_display_metrics
+
+    def spy_resync():
+        resync_calls.append(1)
+        orig_resync()
+
+    monkeypatch.setattr(window, "resync_display_metrics", spy_resync)
+
+    # Hide to tray and simulate a Windows wake / DPI / display topology change while hidden.
+    window.hide()
+    QApplication.processEvents()
+    queries: list[str] = []
+    window.ctrl.store.db.set_trace_callback(queries.append)
+    try:
+        window.notify_display_metrics_changed()
+        QApplication.processEvents()
+        assert window._display_metrics_dirty is True
+        assert resync_calls == []
+        assert queries == []
+    finally:
+        window.ctrl.store.db.set_trace_callback(None)
+
+    # Revealing the hidden window immediately triggers the deferred DPI/style resync.
+    window.reveal()
+    QApplication.processEvents()
+    assert len(resync_calls) == 1
+    assert window._display_metrics_dirty is False
+    assert window.monitor_page.overview_sundial.energy_label.styleSheet() != ""
+
+
+def test_visible_window_debounces_display_events_and_recovers_on_metric_drift(
+    window, qtbot, monkeypatch
+):
+    window.ctrl.stop()
+    resync_calls: list[int] = []
+    orig_resync = window.resync_display_metrics
+
+    def spy_resync():
+        resync_calls.append(1)
+        orig_resync()
+
+    monkeypatch.setattr(window, "resync_display_metrics", spy_resync)
+
+    # Burst of display/DPI notifications while visible collapses into a single debounced resync.
+    window._display_sync_timer.setInterval(20)
+    for _ in range(4):
+        QApplication.sendEvent(window, QEvent(QEvent.Type.ScreenChangeInternal))
+    qtbot.waitUntil(lambda: len(resync_calls) == 1, timeout=2000)
+    assert window._display_metrics_dirty is False
+
+    # Even without an explicit event while hidden, metric drift detected on reveal triggers resync.
+    window.hide()
+    QApplication.processEvents()
+    window._applied_display_metrics = ("stale-display", 1.0, 96.0)
+    window.reveal()
+    QApplication.processEvents()
+    assert len(resync_calls) == 2
+    assert window._applied_display_metrics == window._current_display_metrics()

@@ -151,6 +151,8 @@ def main(argv=None):
             migration_result=migration_result,
             allow_legacy_import=allow_legacy,
         )
+        if power_events is not None:
+            power_events.on_display_change = window.notify_display_metrics_changed
 
         def on_session_shutdown(_manager):
             window.quitting = True
@@ -205,6 +207,7 @@ def main(argv=None):
         exit_code = 1
     finally:
         if power_events:
+            power_events.on_display_change = None
             app.removeNativeEventFilter(power_events)
         if window is not None:
             getattr(window, "stop_background_work", lambda: None)()
